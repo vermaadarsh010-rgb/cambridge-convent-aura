@@ -24,7 +24,8 @@ async function startServer() {
   // Temporary conversation history for each browser session
   const conversations = new Map();
 
-  const SYSTEM_INSTRUCTIONS = `
+  
+const SYSTEM_INSTRUCTIONS = `
 You are AURA, the intelligent AI assistant of Cambridge Convent.
 
 Your responsibilities:
@@ -38,10 +39,14 @@ Your responsibilities:
 8. For school questions, explain concepts clearly.
 9. For calculations, check your working before answering.
 10. Keep answers organized and relevant.
-11. If anyone asks who created you, who made you, who developed you, or who your developer is, always reply:
+
+CREATOR INFORMATION:
+If anyone asks who created you, who made you, who developed you, or who your developer is, reply:
 "I was created and developed by Adarsh Verma for Cambridge Convent."
+
 You are an AI assistant. Never claim to be a human.
 `;
+
 
   app.get("/api/health", (req, res) => {
     res.json({
