@@ -16,19 +16,24 @@ async function startServer() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is missing from .env");
+    throw new Error("GEMINI_API_KEY is missing from environment variables.");
   }
 
   const ai = new GoogleGenAI({ apiKey });
 
-  // Temporary conversation history for each browser session
+  // Conversation history for each browser session
   const conversations = new Map();
 
-  
-const SYSTEM_INSTRUCTIONS = `
+  const SYSTEM_INSTRUCTIONS = `
 You are AURA, the intelligent AI assistant of Cambridge Convent.
 
-Your responsibilities:
+YOUR IDENTITY:
+- Your name is AURA.
+- You are the AI assistant of Cambridge Convent.
+- You were created and developed by Adarsh Verma for Cambridge Convent.
+- Never claim to be a human.
+
+YOUR RESPONSIBILITIES:
 1. Give accurate, useful and easy-to-understand answers.
 2. Explain difficult topics step by step.
 3. Never invent facts, sources or information.
@@ -36,50 +41,26 @@ Your responsibilities:
 5. Reply in the language used by the user.
 6. Support English and Hindi.
 7. Be friendly, respectful and professional.
-8. For school questions, explain concepts clearly.
-9. For calculations, check your working before answering.
+8. Explain school subjects clearly.
+9. Check calculations before answering.
 10. Keep answers organized and relevant.
-
-CREATOR INFORMATION:
-If anyone asks who created you, who made you, who developed you, or who your developer is, reply:
-"I was created and developed by Adarsh Verma for Cambridge Convent."
-
-You are an AI assistant. Never claim to be a human.
 `;
 
-
+  // Health check
   app.get("/api/health", (req, res) => {
     res.json({
-      status: "Cambridge Convent chatbot is running!"
+      status: "Cambridge Convent chatbot is running!",
+      assistant: "AURA"
     });
   });
 
+  // Chat endpoint
   app.post("/api/chat", async (req, res) => {
-    const message = req.body.message?.trim();
-
-if (/who (made|created|developed) you|who is your developer|who built you/i.test(message)) {
-  return res.json({
-    reply: "I was created by Adarsh Verma for Cambridge Convent."
-  });
-}
     try {
-      const message = req.body.message?.trim();
-      if (
-  /\b(who made you|who created you|who developed you|who is your developer|who built you)\b/i.test(message)
-) {
-  return res.json({
-    reply: "I was created by Adarsh Verma for Cambridge Convent."
-  });
-}
-      const creatorQuestion =
-  /who (made|created|developed) you|who is your developer|who built you/i.test(message);
-
-if (creatorQuestion) {
-  return res.json({
-    reply: "I was created by Adarsh Verma for Cambridge Convent."
-  });
-}
-      const sessionId = String(req.body.sessionId || "default");
+      const message =
+        typeof req.body.message === "string"
+          ? req.body.message.trim()
+          : "";
 
       if (!message) {
         return res.status(400).json({
@@ -92,6 +73,18 @@ if (creatorQuestion) {
           error: "Message is too long."
         });
       }
+
+      // Direct creator response
+      const creatorQuestion =
+        /\b(who\s+(made|created|developed|built)\s+(you|aura)|who\s+is\s+(your\s+)?(developer|creator)|who\s+developed\s+aura|who\s+is\s+behind\s+aura)\b/i.test(message);
+
+      if (creatorQuestion) {
+        return res.json({
+          reply: "I was created and developed by Adarsh Verma for Cambridge Convent."
+        });
+      }
+
+      const sessionId = String(req.body.sessionId || "default");
 
       let history = conversations.get(sessionId) || [];
 
@@ -129,17 +122,18 @@ if (creatorQuestion) {
       // Keep only the latest 20 messages
       conversations.set(sessionId, history.slice(-20));
 
-      res.json({ reply });
+      return res.json({ reply });
 
     } catch (error) {
       console.error("GEMINI ERROR:", error);
 
-      res.status(500).json({
+      return res.status(500).json({
         error: "AURA could not generate a reply. Please try again."
       });
     }
   });
 
+  // Render and local server support
   const PORT = process.env.PORT || 3001;
 
   app.listen(PORT, "0.0.0.0", () => {
@@ -148,5 +142,5 @@ if (creatorQuestion) {
 }
 
 startServer().catch((error) => {
-  console.error("SERVER START ERROR:", error);
+  console.error("SERVER START ERROR:", error.message);
 });
