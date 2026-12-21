@@ -64,6 +64,13 @@ if (/who (made|created|developed) you|who is your developer|who built you/i.test
 }
     try {
       const message = req.body.message?.trim();
+      if (
+  /\b(who made you|who created you|who developed you|who is your developer|who built you)\b/i.test(message)
+) {
+  return res.json({
+    reply: "I was created by Adarsh Verma for Cambridge Convent."
+  });
+}
       const creatorQuestion =
   /who (made|created|developed) you|who is your developer|who built you/i.test(message);
 
