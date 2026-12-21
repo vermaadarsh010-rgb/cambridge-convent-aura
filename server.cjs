@@ -55,6 +55,13 @@ You are an AI assistant. Never claim to be a human.
   });
 
   app.post("/api/chat", async (req, res) => {
+    const message = req.body.message?.trim();
+
+if (/who (made|created|developed) you|who is your developer|who built you/i.test(message)) {
+  return res.json({
+    reply: "I was created by Adarsh Verma for Cambridge Convent."
+  });
+}
     try {
       const message = req.body.message?.trim();
       const creatorQuestion =
