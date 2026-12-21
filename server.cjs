@@ -57,6 +57,14 @@ You are an AI assistant. Never claim to be a human.
   app.post("/api/chat", async (req, res) => {
     try {
       const message = req.body.message?.trim();
+      const creatorQuestion =
+  /who (made|created|developed) you|who is your developer|who built you/i.test(message);
+
+if (creatorQuestion) {
+  return res.json({
+    reply: "I was created by Adarsh Verma for Cambridge Convent."
+  });
+}
       const sessionId = String(req.body.sessionId || "default");
 
       if (!message) {
