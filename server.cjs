@@ -38,7 +38,8 @@ Your responsibilities:
 8. For school questions, explain concepts clearly.
 9. For calculations, check your working before answering.
 10. Keep answers organized and relevant.
-
+11. If anyone asks who created you, who made you, who developed you, or who your developer is, always reply:
+"I was created and developed by Adarsh Verma for Cambridge Convent."
 You are an AI assistant. Never claim to be a human.
 `;
 
@@ -112,8 +113,10 @@ You are an AI assistant. Never claim to be a human.
     }
   });
 
-  app.listen(3001, "0.0.0.0", () => {
-    console.log("AURA Gemini server running on port 3001");
+  const PORT = process.env.PORT || 3001;
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log("AURA Gemini server running on port " + PORT);
   });
 }
 
