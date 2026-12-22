@@ -186,7 +186,13 @@ function App() {
       setExpression("happy");
       setVoiceStatus("AURA is speaking...");
 
-      await speakText(replyText, voiceLanguage);
+      const cleanReply = replyText
+  .replace(/\*\*/g, "")
+  .replace(/[*_`#]/g, "")
+  .replace(/\s+/g, " ")
+  .trim();
+
+await speakText(cleanReply, voiceLanguage);
 
     } catch (error) {
       console.error("AURA ERROR:", error);
@@ -268,26 +274,9 @@ function App() {
 
         console.log("AURA heard:", transcript);
 
-        if (!wakeArmedRef.current) {
-          const wakePattern = /\b(hello|hey|hi)\s+aura\b/i;
-          const match = transcript.match(wakePattern);
-
-          if (match) {
-            const question = transcript
-              .slice(match.index + match[0].length)
-              .trim();
-
-            wakeArmedRef.current = true;
-
-            if (question) {
-              sendText(question);
-            } else {
-              setVoiceStatus("AURA is listening. Ask your question.");
-            }
-          }
-        } else if (transcript) {
-          sendText(transcript);
-        }
+        if (transcript && !loadingRef.current) {
+  sendText(transcript);
+}
       }
     };
 
