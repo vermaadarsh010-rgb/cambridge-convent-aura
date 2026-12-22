@@ -1,6 +1,7 @@
 
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 const dotenv = require("dotenv");
 
 dotenv.config({ override: true });
@@ -9,6 +10,10 @@ const app = express();
 
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
+// Serve the built React frontend
+const frontendPath = path.join(__dirname, "dist");
+
+app.use(express.static(frontendPath));
 
 async function startServer() {
   const { GoogleGenAI } = await import("@google/genai");
@@ -133,8 +138,18 @@ YOUR RESPONSIBILITIES:
     }
   });
 
-  // Render and local server support
-  const PORT = process.env.PORT || 3001;
+  // Serve AURA frontend and support page refreshes
+app.use((req, res, next) => {
+  if (req.method !== "GET" || req.path.startsWith("/api/")) {
+    return next();
+  }
+
+  res.sendFile(path.join(frontendPath, "index.html"));
+});
+
+
+// Render and local server support
+const PORT = process.env.PORT || 3001;
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log("AURA Gemini server running on port " + PORT);
