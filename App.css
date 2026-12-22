@@ -722,3 +722,66 @@ button, input {
   box-shadow: 0 0 22px rgba(0, 220, 255, 0.6);
   transform: scale(1.05);
 }
+.robot-mouth {
+  width: 28px;
+  height: 5px;
+  margin: 12px auto 0;
+  border-radius: 50%;
+  background: #36eaff;
+  box-shadow: 0 0 10px #36eaff;
+  transition: height 0.1s ease;
+}
+
+.robot-stage.speaking .robot-mouth {
+  animation: auraLipSync 0.22s infinite alternate;
+}
+
+@keyframes auraLipSync {
+  from {
+    height: 3px;
+    width: 22px;
+  }
+
+  to {
+    height: 17px;
+    width: 28px;
+  }
+}
+.robot-mode-button {
+  padding: 10px 18px;
+  border: 1px solid #36eaff;
+  border-radius: 10px;
+  background: rgba(54, 234, 255, 0.12);
+  color: #36eaff;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.robot-mode-button:hover {
+  background: rgba(54, 234, 255, 0.25);
+}
+
+.main-layout.robot-only {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 80vh;
+}
+
+.robot-only .robot-panel {
+  width: 100%;
+  max-width: 900px;
+  min-height: 75vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+}
+
+.robot-only .chat-panel {
+  display: none;
+}
+
+.robot-only .robot-stage {
+  transform: scale(1.3);
+}
