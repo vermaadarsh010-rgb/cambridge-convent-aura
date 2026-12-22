@@ -308,13 +308,17 @@ function App() {
     };
 
     recognition.onend = () => {
-      listeningRef.current = false;
-      setIsListening(false);
+  listeningRef.current = false;
+  setIsListening(false);
 
+  if (shouldListenRef.current) {
+    setTimeout(() => {
       if (shouldListenRef.current && !loadingRef.current) {
         startRecognition();
       }
-    };
+    }, 1000);
+  }
+};
 
     // Try to start listening automatically
     startRecognition();
