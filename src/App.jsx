@@ -4,7 +4,7 @@ import "./App.css";
 
 const API_URL = "https://aura-backend-x3uv.onrender.com/api/chat";
 
-function speakText(text, language = "en-IN") {
+function speakText(text, language = "en-IN", onSpeakingChange = () => {}) {
   return new Promise((resolve) => {
     if (!("speechSynthesis" in window)) {
       resolve();
@@ -24,7 +24,7 @@ function speakText(text, language = "en-IN") {
     const preferredVoice = voices.find((voice) =>
       language === "hi-IN"
         ? voice.lang.toLowerCase().startsWith("hi")
-        : voice.lang === "en-IN" &&
+        : voice.lang.toLowerCase() === "en-in" &&
           /ravi|male|hemant/i.test(voice.name)
     );
 
@@ -32,39 +32,55 @@ function speakText(text, language = "en-IN") {
       speech.voice = preferredVoice;
     }
 
-    speech.onend = resolve;
-    speech.onerror = resolve;
+    speech.onstart = () => onSpeakingChange(true);
+
+    speech.onend = () => {
+      onSpeakingChange(false);
+      resolve();
+    };
+
+    speech.onerror = () => {
+      onSpeakingChange(false);
+      resolve();
+    };
 
     window.speechSynthesis.speak(speech);
   });
 }
 
-function Robot({ expression }) {
+function Robot({ expression, speaking }) {
   return (
-    <div className={`robot-stage ${expression}`}>
+    <div
+      className={`robot-stage ${expression} ${
+        speaking ? "speaking" : ""
+      }`}
+    >
       <div className="holo-ring ring-one" />
       <div className="holo-ring ring-two" />
       <div className="holo-ring ring-three" />
 
       <div className="robot">
-        <div className="antenna"><span /></div>
+        <div className="antenna">
+          <span />
+        </div>
 
         <div className="robot-head">
           <div className="head-shine" />
           <div className="robot-ear left-ear" />
           <div className="robot-ear right-ear" />
 
-          <div className="eyes">
-            <div className="eye"><span /></div>
-            <div className="eye"><span /></div>
-          </div>
+          <div className="robot-face">
+            <div className="eyes">
+  <div className="eye"><span /></div>
+  <div className="eye"><span /></div>
+</div>
 
-          <div className="robot-mouth" />
-          <div className="cheek left-cheek" />
-          <div className="cheek right-cheek" />
+            <div className="robot-mouth" />
+          </div>
         </div>
 
         <div className="robot-neck" />
+
         <div className="robot-body">
           <div className="body-core" />
           <div className="body-line" />
@@ -82,13 +98,14 @@ function App() {
     {
       id: "welcome",
       role: "bot",
-      text: "Hello! Welcome to Cambridge Convent. I am AURA, your AI assistant. Say Hello AURA to begin."
+      text: "Hello! Welcome to Cambridge Convent. I am AURA, your AI assistant. Ask me anything."
     }
   ]);
-
+  const [robotMode, setRobotMode] = useState(false);
   const [input, setInput] = useState("");
   const [expression, setExpression] = useState("happy");
   const [loading, setLoading] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState("Starting voice...");
   const [statusError, setStatusError] = useState("");
@@ -99,7 +116,6 @@ function App() {
   const shouldListenRef = useRef(true);
   const listeningRef = useRef(false);
   const loadingRef = useRef(false);
-  const wakeArmedRef = useRef(false);
   const sessionIdRef = useRef(
     globalThis.crypto?.randomUUID?.() || `aura-${Date.now()}`
   );
@@ -134,8 +150,6 @@ function App() {
     setStatusError("");
     setExpression("thinking");
     setVoiceStatus("AURA is thinking...");
-
-    wakeArmedRef.current = false;
 
     if (recognitionRef.current && listeningRef.current) {
       recognitionRef.current.stop();
@@ -187,12 +201,12 @@ function App() {
       setVoiceStatus("AURA is speaking...");
 
       const cleanReply = replyText
-  .replace(/\*\*/g, "")
-  .replace(/[*_`#]/g, "")
-  .replace(/\s+/g, " ")
-  .trim();
+        .replace(/\*\*/g, "")
+        .replace(/[*_`#]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
 
-await speakText(cleanReply, voiceLanguage);
+      await speakText(cleanReply, voiceLanguage, setSpeaking);
 
     } catch (error) {
       console.error("AURA ERROR:", error);
@@ -209,12 +223,14 @@ await speakText(cleanReply, voiceLanguage);
       ]);
 
       setExpression("error");
+
     } finally {
+      setSpeaking(false);
       loadingRef.current = false;
       setLoading(false);
 
       if (shouldListenRef.current) {
-        setVoiceStatus("Say Hello AURA to ask another question.");
+        setVoiceStatus("Listening for your question...");
         startRecognition();
       }
     }
@@ -222,7 +238,6 @@ await speakText(cleanReply, voiceLanguage);
 
   function enableVoice() {
     shouldListenRef.current = true;
-    wakeArmedRef.current = false;
     startRecognition();
   }
 
@@ -237,15 +252,16 @@ await speakText(cleanReply, voiceLanguage);
     });
   }, [messages, loading]);
 
-  // Automatic voice recognition
   useEffect(() => {
+    shouldListenRef.current = true;
+
     const SpeechRecognition =
       window.SpeechRecognition ||
       window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
       setVoiceStatus(
-        "Voice recognition is unavailable. Try Google Chrome."
+        "Voice recognition unavailable. Try Google Chrome."
       );
       shouldListenRef.current = false;
       return;
@@ -263,7 +279,7 @@ await speakText(cleanReply, voiceLanguage);
     recognition.onstart = () => {
       listeningRef.current = true;
       setIsListening(true);
-      setVoiceStatus("Listening for Hello AURA...");
+      setVoiceStatus("Listening for your question...");
     };
 
     recognition.onresult = (event) => {
@@ -275,41 +291,42 @@ await speakText(cleanReply, voiceLanguage);
         console.log("AURA heard:", transcript);
 
         if (transcript && !loadingRef.current) {
-  sendText(transcript);
-}
+          sendText(transcript);
+        }
       }
     };
 
     recognition.onerror = (event) => {
       console.log("Speech recognition error:", event.error);
 
-      if (event.error === "not-allowed" ||
-          event.error === "service-not-allowed") {
+      if (
+        event.error === "not-allowed" ||
+        event.error === "service-not-allowed"
+      ) {
         shouldListenRef.current = false;
         setVoiceStatus(
           "Microphone permission needed. Select Enable AURA Voice."
         );
       } else if (event.error === "no-speech") {
-        setVoiceStatus("Listening for Hello AURA...");
+        setVoiceStatus("Listening for your question...");
       } else if (event.error !== "aborted") {
         setVoiceStatus(`Voice error: ${event.error}`);
       }
     };
 
     recognition.onend = () => {
-  listeningRef.current = false;
-  setIsListening(false);
+      listeningRef.current = false;
+      setIsListening(false);
 
-  if (shouldListenRef.current) {
-    setTimeout(() => {
-      if (shouldListenRef.current && !loadingRef.current) {
-        startRecognition();
+      if (shouldListenRef.current) {
+        setTimeout(() => {
+          if (shouldListenRef.current && !loadingRef.current) {
+            startRecognition();
+          }
+        }, 1000);
       }
-    }, 1000);
-  }
-};
+    };
 
-    // Try to start listening automatically
     startRecognition();
 
     return () => {
@@ -325,27 +342,38 @@ await speakText(cleanReply, voiceLanguage);
   return (
     <main className="app">
       <header className="topbar">
-        <div className="brand">
-          <div className="brand-icon">✦</div>
-          <div>
-            <h1>CAMBRIDGE CONVENT</h1>
-            <span>INTELLIGENT AI ASSISTANT</span>
-          </div>
-        </div>
+  <div className="brand">
+    <div className="brand-icon">✦</div>
+    <div>
+      <h1>CAMBRIDGE CONVENT</h1>
+      <span>INTELLIGENT AI ASSISTANT</span>
+    </div>
+  </div>
 
-        <div className="online-status">
-          <span className="status-dot" />
-          {statusError ? "SERVER ERROR" : "SYSTEM READY"}
-        </div>
-      </header>
+  <button
+    type="button"
+    className="robot-mode-button"
+    onClick={() => setRobotMode(!robotMode)}
+  >
+    {robotMode ? "Show Chat" : "Robot Only"}
+  </button>
 
-      <section className="main-layout">
+  <div className="online-status">
+    <span className="status-dot" />
+    {statusError ? "SERVER ERROR" : "SYSTEM READY"}
+  </div>
+</header>
+
+      <section className={`main-layout ${robotMode ? "robot-only" : ""}`}>
         <section className="robot-panel">
           <div className="section-tag">
             <span /> HOLOGRAPHIC AI
           </div>
 
-          <Robot expression={expression} />
+          <Robot
+            expression={expression}
+            speaking={speaking}
+          />
 
           <h2 className="robot-name">AURA</h2>
 
@@ -357,9 +385,11 @@ await speakText(cleanReply, voiceLanguage);
             <span className="status-dot" />
             {loading
               ? "THINKING..."
-              : isListening
-                ? "LISTENING..."
-                : "READY TO ASSIST"}
+              : speaking
+                ? "SPEAKING..."
+                : isListening
+                  ? "LISTENING..."
+                  : "READY TO ASSIST"}
           </div>
 
           <div className="feature-pills">
@@ -442,7 +472,7 @@ await speakText(cleanReply, voiceLanguage);
             <p>{voiceStatus}</p>
 
             <p style={{ fontSize: "12px", opacity: 0.7 }}>
-              Say "Hello AURA" followed by your question.
+              Ask your question in English or Hindi.
             </p>
 
             <select
