@@ -4,49 +4,108 @@ import "./App.css";
 
 const API_URL = "https://aura-backend-x3uv.onrender.com/api/chat";
 
-function speakText(text, language = "en-IN", onSpeakingChange = () => {}) {
+
+function speakText(text, language = "auto", onSpeakingChange = () => {}) {
   return new Promise((resolve) => {
     if (!("speechSynthesis" in window)) {
+      console.warn("Speech synthesis is not supported.");
       resolve();
       return;
     }
 
-    window.speechSynthesis.cancel();
+    // Detect Hindi automatically using Devanagari script
+    const containsHindi = /[\u0900-\u097F]/.test(text);
 
-    const speech = new SpeechSynthesisUtterance(text);
-    speech.lang = language;
-    speech.rate = 1;
-    speech.pitch = 0.95;
-    speech.volume = 1;
+    const voiceLanguage =
+      language === "auto"
+        ? (containsHindi ? "hi-IN" : "en-IN")
+        : language;
 
-    const voices = window.speechSynthesis.getVoices();
+    // Clean Markdown and unnecessary symbols
+    const cleanText = String(text)
+      .replace(/```[\s\S]*?```/g, "")
+      .replace(/```/g, "")
+      .replace(/\*\*/g, "")
+      .replace(/[*_`#]/g, "")
+      .replace(/^\s*[-•]\s+/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
 
-    const preferredVoice = voices.find((voice) =>
-      language === "hi-IN"
-        ? voice.lang.toLowerCase().startsWith("hi")
-        : voice.lang.toLowerCase() === "en-in" &&
-          /ravi|male|hemant/i.test(voice.name)
-    );
-
-    if (preferredVoice) {
-      speech.voice = preferredVoice;
+    if (!cleanText) {
+      resolve();
+      return;
     }
 
-    speech.onstart = () => onSpeakingChange(true);
+    // Stop previous speech
+    window.speechSynthesis.cancel();
 
-    speech.onend = () => {
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+
+    utterance.lang = voiceLanguage;
+    utterance.rate = voiceLanguage === "hi-IN" ? 0.88 : 0.95;
+    utterance.pitch = 1;
+    utterance.volume = 1;
+
+    // Select the best available Indian voice
+    const voices = window.speechSynthesis.getVoices();
+
+    let selectedVoice = null;
+
+    if (voiceLanguage === "hi-IN") {
+      selectedVoice =
+        voices.find(v =>
+          /Microsoft Hemant/i.test(v.name) &&
+          v.lang.toLowerCase().startsWith("hi")
+        ) ||
+        voices.find(v =>
+          /Google हिन्दी|Google Hindi/i.test(v.name) &&
+          v.lang.toLowerCase().startsWith("hi")
+        ) ||
+        voices.find(v =>
+          /Microsoft Kalpana/i.test(v.name) &&
+          v.lang.toLowerCase().startsWith("hi")
+        ) ||
+        voices.find(v =>
+          v.lang.toLowerCase().startsWith("hi")
+        );
+    } else {
+      selectedVoice =
+        voices.find(v =>
+          /Microsoft Ravi/i.test(v.name) &&
+          v.lang.toLowerCase() === "en-in"
+        ) ||
+        voices.find(v =>
+          /Microsoft Heera/i.test(v.name) &&
+          v.lang.toLowerCase() === "en-in"
+        ) ||
+        voices.find(v =>
+          v.lang.toLowerCase() === "en-in"
+        );
+    }
+
+    if (selectedVoice) {
+      utterance.voice = selectedVoice;
+    }
+
+    utterance.onstart = () => {
+      onSpeakingChange(true);
+    };
+
+    utterance.onend = () => {
       onSpeakingChange(false);
       resolve();
     };
 
-    speech.onerror = () => {
+    utterance.onerror = (event) => {
+      console.error("Speech error:", event.error);
       onSpeakingChange(false);
       resolve();
     };
 
-    window.speechSynthesis.speak(speech);
+    window.speechSynthesis.speak(utterance);
   });
 }
+
 
 function Robot({ expression, speaking }) {
   return (
@@ -200,13 +259,13 @@ function App() {
       setExpression("happy");
       setVoiceStatus("AURA is speaking...");
 
-      const cleanReply = replyText
+      const cleanReply = String(reply)
         .replace(/\*\*/g, "")
         .replace(/[*_`#]/g, "")
         .replace(/\s+/g, " ")
         .trim();
 
-      await speakText(cleanReply, voiceLanguage, setSpeaking);
+      await speakText(cleanReply, "auto", setIsSpeaking);
 
     } catch (error) {
       console.error("AURA ERROR:", error);
