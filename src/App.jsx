@@ -4,7 +4,7 @@ import "./App.css";
 
 const API_URL = "https://aura-backend-x3uv.onrender.com/api/chat";
 
-
+// AURA TEXT-TO-SPEECH
 function speakText(text, language = "auto", onSpeakingChange = () => {}) {
   return new Promise((resolve) => {
     if (!("speechSynthesis" in window)) {
@@ -13,18 +13,8 @@ function speakText(text, language = "auto", onSpeakingChange = () => {}) {
       return;
     }
 
-    // Detect Hindi automatically using Devanagari script
-    const containsHindi = /[\u0900-\u097F]/.test(text);
-
-    const voiceLanguage =
-      language === "auto"
-        ? (containsHindi ? "hi-IN" : "en-IN")
-        : language;
-
-    // Clean Markdown and unnecessary symbols
     const cleanText = String(text)
       .replace(/```[\s\S]*?```/g, "")
-      .replace(/```/g, "")
       .replace(/\*\*/g, "")
       .replace(/[*_`#]/g, "")
       .replace(/^\s*[-•]\s+/gm, "")
@@ -36,7 +26,15 @@ function speakText(text, language = "auto", onSpeakingChange = () => {}) {
       return;
     }
 
-    // Stop previous speech
+    const containsHindi = /[\u0900-\u097F]/.test(cleanText);
+
+    const voiceLanguage =
+      language === "auto"
+        ? containsHindi
+          ? "hi-IN"
+          : "en-IN"
+        : language;
+
     window.speechSynthesis.cancel();
 
     const utterance = new SpeechSynthesisUtterance(cleanText);
@@ -46,40 +44,44 @@ function speakText(text, language = "auto", onSpeakingChange = () => {}) {
     utterance.pitch = 1;
     utterance.volume = 1;
 
-    // Select the best available Indian voice
     const voices = window.speechSynthesis.getVoices();
 
     let selectedVoice = null;
 
     if (voiceLanguage === "hi-IN") {
       selectedVoice =
-        voices.find(v =>
-          /Microsoft Hemant/i.test(v.name) &&
-          v.lang.toLowerCase().startsWith("hi")
+        voices.find(
+          (v) =>
+            /Microsoft Hemant/i.test(v.name) &&
+            v.lang.toLowerCase().startsWith("hi")
         ) ||
-        voices.find(v =>
-          /Google हिन्दी|Google Hindi/i.test(v.name) &&
-          v.lang.toLowerCase().startsWith("hi")
+        voices.find(
+          (v) =>
+            /Google हिन्दी|Google Hindi/i.test(v.name) &&
+            v.lang.toLowerCase().startsWith("hi")
         ) ||
-        voices.find(v =>
-          /Microsoft Kalpana/i.test(v.name) &&
-          v.lang.toLowerCase().startsWith("hi")
+        voices.find(
+          (v) =>
+            /Microsoft Kalpana/i.test(v.name) &&
+            v.lang.toLowerCase().startsWith("hi")
         ) ||
-        voices.find(v =>
+        voices.find((v) =>
           v.lang.toLowerCase().startsWith("hi")
         );
     } else {
       selectedVoice =
-        voices.find(v =>
-          /Microsoft Ravi/i.test(v.name) &&
-          v.lang.toLowerCase() === "en-in"
+        voices.find(
+          (v) =>
+            /Microsoft Ravi/i.test(v.name) &&
+            v.lang.toLowerCase() === "en-in"
         ) ||
-        voices.find(v =>
-          /Microsoft Heera/i.test(v.name) &&
-          v.lang.toLowerCase() === "en-in"
+        voices.find(
+          (v) =>
+            /Microsoft Heera/i.test(v.name) &&
+            v.lang.toLowerCase() === "en-in"
         ) ||
-        voices.find(v =>
-          v.lang.toLowerCase() === "en-in"
+        voices.find(
+          (v) => v.lang.toLowerCase() === "en-in"
         );
     }
 
@@ -97,7 +99,7 @@ function speakText(text, language = "auto", onSpeakingChange = () => {}) {
     };
 
     utterance.onerror = (event) => {
-      console.error("Speech error:", event.error);
+      console.error("AURA speech error:", event.error);
       onSpeakingChange(false);
       resolve();
     };
@@ -107,6 +109,7 @@ function speakText(text, language = "auto", onSpeakingChange = () => {}) {
 }
 
 
+// AURA HOLOGRAPHIC ROBOT
 function Robot({ expression, speaking }) {
   return (
     <div
@@ -125,14 +128,20 @@ function Robot({ expression, speaking }) {
 
         <div className="robot-head">
           <div className="head-shine" />
+
           <div className="robot-ear left-ear" />
           <div className="robot-ear right-ear" />
 
           <div className="robot-face">
             <div className="eyes">
-  <div className="eye"><span /></div>
-  <div className="eye"><span /></div>
-</div>
+              <div className="eye">
+                <span />
+              </div>
+
+              <div className="eye">
+                <span />
+              </div>
+            </div>
 
             <div className="robot-mouth" />
           </div>
@@ -152,6 +161,8 @@ function Robot({ expression, speaking }) {
   );
 }
 
+
+// MAIN APPLICATION
 function App() {
   const [messages, setMessages] = useState([
     {
@@ -160,6 +171,7 @@ function App() {
       text: "Hello! Welcome to Cambridge Convent. I am AURA, your AI assistant. Ask me anything."
     }
   ]);
+
   const [robotMode, setRobotMode] = useState(false);
   const [input, setInput] = useState("");
   const [expression, setExpression] = useState("happy");
@@ -175,10 +187,13 @@ function App() {
   const shouldListenRef = useRef(true);
   const listeningRef = useRef(false);
   const loadingRef = useRef(false);
+
   const sessionIdRef = useRef(
     globalThis.crypto?.randomUUID?.() || `aura-${Date.now()}`
   );
 
+
+  // START MICROPHONE RECOGNITION
   function startRecognition() {
     const recognition = recognitionRef.current;
 
@@ -198,12 +213,15 @@ function App() {
     }
   }
 
+
+  // SEND MESSAGE TO GEMINI BACKEND
   async function sendText(text) {
     const cleanText = text.trim();
 
     if (!cleanText || loadingRef.current) return;
 
     loadingRef.current = true;
+
     setLoading(true);
     setInput("");
     setStatusError("");
@@ -238,15 +256,19 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || `Server error ${response.status}`);
+        throw new Error(
+          data.error || `Server error ${response.status}`
+        );
       }
 
+      // CORRECT RESPONSE VARIABLE
       const replyText = data.reply || data.message;
 
       if (!replyText) {
         throw new Error("AURA returned an empty response.");
       }
 
+      // DISPLAY AURA RESPONSE
       setMessages((previous) => [
         ...previous,
         {
@@ -259,13 +281,17 @@ function App() {
       setExpression("happy");
       setVoiceStatus("AURA is speaking...");
 
-      const cleanReply = String(reply)
+      // CLEAN TEXT BEFORE SPEAKING
+      const cleanReply = String(replyText)
+        .replace(/```[\s\S]*?```/g, "")
         .replace(/\*\*/g, "")
         .replace(/[*_`#]/g, "")
+        .replace(/^\s*[-•]\s+/gm, "")
         .replace(/\s+/g, " ")
         .trim();
 
-      await speakText(cleanReply, "auto", setIsSpeaking);
+      // SPEAK USING HINDI OR ENGLISH VOICE
+      await speakText(cleanReply, "auto", setSpeaking);
 
     } catch (error) {
       console.error("AURA ERROR:", error);
@@ -285,6 +311,7 @@ function App() {
 
     } finally {
       setSpeaking(false);
+
       loadingRef.current = false;
       setLoading(false);
 
@@ -295,22 +322,30 @@ function App() {
     }
   }
 
+
+  // ENABLE VOICE
   function enableVoice() {
     shouldListenRef.current = true;
     startRecognition();
   }
 
+
+  // SEND BUTTON
   function sendMessage(event) {
     event.preventDefault();
     sendText(input);
   }
 
+
+  // AUTOMATIC SCROLL
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
       behavior: "smooth"
     });
   }, [messages, loading]);
 
+
+  // SPEECH RECOGNITION SETUP
   useEffect(() => {
     shouldListenRef.current = true;
 
@@ -322,6 +357,7 @@ function App() {
       setVoiceStatus(
         "Voice recognition unavailable. Try Google Chrome."
       );
+
       shouldListenRef.current = false;
       return;
     }
@@ -342,10 +378,15 @@ function App() {
     };
 
     recognition.onresult = (event) => {
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      for (
+        let i = event.resultIndex;
+        i < event.results.length;
+        i++
+      ) {
         if (!event.results[i].isFinal) continue;
 
-        const transcript = event.results[i][0].transcript.trim();
+        const transcript =
+          event.results[i][0].transcript.trim();
 
         console.log("AURA heard:", transcript);
 
@@ -356,13 +397,17 @@ function App() {
     };
 
     recognition.onerror = (event) => {
-      console.log("Speech recognition error:", event.error);
+      console.log(
+        "Speech recognition error:",
+        event.error
+      );
 
       if (
         event.error === "not-allowed" ||
         event.error === "service-not-allowed"
       ) {
         shouldListenRef.current = false;
+
         setVoiceStatus(
           "Microphone permission needed. Select Enable AURA Voice."
         );
@@ -379,7 +424,10 @@ function App() {
 
       if (shouldListenRef.current) {
         setTimeout(() => {
-          if (shouldListenRef.current && !loadingRef.current) {
+          if (
+            shouldListenRef.current &&
+            !loadingRef.current
+          ) {
             startRecognition();
           }
         }, 1000);
@@ -398,33 +446,45 @@ function App() {
     };
   }, [voiceLanguage]);
 
+
+  // APPLICATION UI
   return (
     <main className="app">
+
       <header className="topbar">
-  <div className="brand">
-    <div className="brand-icon">✦</div>
-    <div>
-      <h1>CAMBRIDGE CONVENT</h1>
-      <span>INTELLIGENT AI ASSISTANT</span>
-    </div>
-  </div>
+        <div className="brand">
+          <div className="brand-icon">✦</div>
 
-  <button
-    type="button"
-    className="robot-mode-button"
-    onClick={() => setRobotMode(!robotMode)}
-  >
-    {robotMode ? "Show Chat" : "Robot Only"}
-  </button>
+          <div>
+            <h1>CAMBRIDGE CONVENT</h1>
+            <span>INTELLIGENT AI ASSISTANT</span>
+          </div>
+        </div>
 
-  <div className="online-status">
-    <span className="status-dot" />
-    {statusError ? "SERVER ERROR" : "SYSTEM READY"}
-  </div>
-</header>
+        <button
+          type="button"
+          className="robot-mode-button"
+          onClick={() => setRobotMode(!robotMode)}
+        >
+          {robotMode ? "Show Chat" : "Robot Only"}
+        </button>
 
-      <section className={`main-layout ${robotMode ? "robot-only" : ""}`}>
+        <div className="online-status">
+          <span className="status-dot" />
+          {statusError ? "SERVER ERROR" : "SYSTEM READY"}
+        </div>
+      </header>
+
+
+      <section
+        className={`main-layout ${
+          robotMode ? "robot-only" : ""
+        }`}
+      >
+
+        {/* ROBOT PANEL */}
         <section className="robot-panel">
+
           <div className="section-tag">
             <span /> HOLOGRAPHIC AI
           </div>
@@ -442,6 +502,7 @@ function App() {
 
           <div className="expression-status">
             <span className="status-dot" />
+
             {loading
               ? "THINKING..."
               : speaking
@@ -456,9 +517,13 @@ function App() {
             <span>VOICE READY</span>
             <span>HOLOGRAM</span>
           </div>
+
         </section>
 
+
+        {/* CHAT PANEL */}
         <section className="chat-panel">
+
           <div className="chat-header">
             <div>
               <h2>AI CONVERSATION</h2>
@@ -489,38 +554,54 @@ function App() {
             </button>
           </div>
 
+
+          {/* MESSAGES */}
           <div className="messages">
+
             {messages.map((message) => (
               <div
                 key={message.id}
                 className={`message-row ${message.role}`}
               >
+
                 {message.role === "bot" && (
                   <div className="mini-avatar">✦</div>
                 )}
 
                 <div className="message-bubble">
                   <span className="message-author">
-                    {message.role === "bot" ? "AURA" : "YOU"}
+                    {message.role === "bot"
+                      ? "AURA"
+                      : "YOU"}
                   </span>
+
                   <p>{message.text}</p>
                 </div>
+
               </div>
             ))}
+
 
             {loading && (
               <div className="message-row bot">
                 <div className="mini-avatar">✦</div>
+
                 <div className="message-bubble">
-                  <span className="message-author">AURA</span>
+                  <span className="message-author">
+                    AURA
+                  </span>
+
                   <p>Thinking...</p>
                 </div>
               </div>
             )}
 
             <div ref={messagesEndRef} />
+
           </div>
 
+
+          {/* VOICE CONTROLS */}
           <div
             className="voice-controls"
             style={{
@@ -528,9 +609,15 @@ function App() {
               textAlign: "center"
             }}
           >
+
             <p>{voiceStatus}</p>
 
-            <p style={{ fontSize: "12px", opacity: 0.7 }}>
+            <p
+              style={{
+                fontSize: "12px",
+                opacity: 0.7
+              }}
+            >
               Ask your question in English or Hindi.
             </p>
 
@@ -547,21 +634,34 @@ function App() {
               <option value="hi-IN">Hindi</option>
             </select>
 
+
             {!isListening && !loading && (
               <button
                 type="button"
                 onClick={enableVoice}
-                style={{ margin: "8px", padding: "8px 14px" }}
+                style={{
+                  margin: "8px",
+                  padding: "8px 14px"
+                }}
               >
                 Enable AURA Voice
               </button>
             )}
+
           </div>
 
-          <form className="chat-input-area" onSubmit={sendMessage}>
+
+          {/* MESSAGE INPUT */}
+          <form
+            className="chat-input-area"
+            onSubmit={sendMessage}
+          >
+
             <input
               value={input}
-              onChange={(event) => setInput(event.target.value)}
+              onChange={(event) =>
+                setInput(event.target.value)
+              }
               placeholder="Ask me anything..."
               aria-label="Write your message"
               disabled={loading}
@@ -575,18 +675,24 @@ function App() {
             >
               ➤
             </button>
+
           </form>
+
 
           <p className="chat-footer">
             CAMBRIDGE CONVENT AI • YOUR DIGITAL ASSISTANT
           </p>
+
         </section>
+
       </section>
+
 
       <footer className="footer">
         <span>© CAMBRIDGE CONVENT</span>
         <span>POWERED BY AI TECHNOLOGY</span>
       </footer>
+
     </main>
   );
 }
