@@ -5,7 +5,6 @@ import "./App.css";
 const API_URL = "https://aura-backend-x3uv.onrender.com/api/chat";
 const VOICE_URL = "https://aura-backend-x3uv.onrender.com/api/voice";
 
-// SPEECH OUTPUT
 function speakText(text, language = "en-IN", onChange = () => {}) {
   return new Promise((resolve) => {
     if (!("speechSynthesis" in window)) {
@@ -29,7 +28,6 @@ function speakText(text, language = "en-IN", onChange = () => {}) {
     window.speechSynthesis.cancel();
 
     const speech = new SpeechSynthesisUtterance(cleanText);
-
     speech.lang = language;
     speech.rate = language === "hi-IN" ? 0.88 : 0.95;
     speech.pitch = 1;
@@ -37,44 +35,17 @@ function speakText(text, language = "en-IN", onChange = () => {}) {
 
     const voices = window.speechSynthesis.getVoices();
 
-    let preferredVoice;
+    const preferredVoice = language === "hi-IN"
+      ? voices.find(v => /Microsoft Hemant/i.test(v.name) && v.lang.toLowerCase().startsWith("hi")) ||
+        voices.find(v => /Google हिन्दी|Google Hindi/i.test(v.name)) ||
+        voices.find(v => /Microsoft Kalpana/i.test(v.name)) ||
+        voices.find(v => v.lang.toLowerCase().startsWith("hi"))
+      : voices.find(v => /Microsoft Ravi/i.test(v.name) && v.lang.toLowerCase() === "en-in") ||
+        voices.find(v => /Microsoft Heera/i.test(v.name) && v.lang.toLowerCase() === "en-in") ||
+        voices.find(v => v.lang.toLowerCase().startsWith("en-in")) ||
+        voices.find(v => v.lang.toLowerCase().startsWith("en"));
 
-    if (language === "hi-IN") {
-      preferredVoice =
-        voices.find(v =>
-          /Microsoft Hemant/i.test(v.name) &&
-          v.lang.toLowerCase().startsWith("hi")
-        ) ||
-        voices.find(v =>
-          /Google हिन्दी|Google Hindi/i.test(v.name)
-        ) ||
-        voices.find(v =>
-          /Microsoft Kalpana/i.test(v.name)
-        ) ||
-        voices.find(v =>
-          v.lang.toLowerCase().startsWith("hi")
-        );
-    } else {
-      preferredVoice =
-        voices.find(v =>
-          /Microsoft Ravi/i.test(v.name) &&
-          v.lang.toLowerCase() === "en-in"
-        ) ||
-        voices.find(v =>
-          /Microsoft Heera/i.test(v.name) &&
-          v.lang.toLowerCase() === "en-in"
-        ) ||
-        voices.find(v =>
-          v.lang.toLowerCase().startsWith("en-in")
-        ) ||
-        voices.find(v =>
-          v.lang.toLowerCase().startsWith("en")
-        );
-    }
-
-    if (preferredVoice) {
-      speech.voice = preferredVoice;
-    }
+    if (preferredVoice) speech.voice = preferredVoice;
 
     speech.onstart = () => onChange(true);
 
@@ -103,9 +74,7 @@ function Robot({ expression, speaking }) {
       <div className="holo-ring ring-three" />
 
       <div className="robot">
-        <div className="antenna">
-          <span />
-        </div>
+        <div className="antenna"><span /></div>
 
         <div className="robot-head">
           <div className="head-shine" />
@@ -117,7 +86,6 @@ function Robot({ expression, speaking }) {
               <div className="eye"><span /></div>
               <div className="eye"><span /></div>
             </div>
-
             <div className="robot-mouth" />
           </div>
         </div>
@@ -162,6 +130,7 @@ function App() {
   const recorderRef = useRef(null);
   const audioContextRef = useRef(null);
   const analyserRef = useRef(null);
+  const sourceRef = useRef(null);
   const animationRef = useRef(null);
 
   const listeningRef = useRef(false);
@@ -176,9 +145,19 @@ function App() {
   const silenceStartRef = useRef(null);
   const recordingStartRef = useRef(null);
   const audioChunksRef = useRef([]);
+  const speechStartRef = useRef(null);
 
-  // The backend stores the actual language preference.
+  const speechSeenRef = useRef(false);
+  const noiseFloorRef = useRef(0.003);
+  const lastVoiceStatusRef = useRef(0);
+
   const languageRef = useRef("auto");
+
+  const MIN_SPEECH_TIME = 500;
+  const SILENCE_DURATION = 1400;
+  const MAX_RECORDING_TIME = 12000;
+  const MIN_AUDIO_SIZE = 1500;
+  const VOICE_THRESHOLD = 0.012;
 
 
   function handleSpeakingChange(value) {
@@ -208,6 +187,16 @@ function App() {
   }
 
 
+  function updateVoiceStatus(message) {
+    const now = Date.now();
+
+    if (now - lastVoiceStatusRef.current > 500) {
+      lastVoiceStatusRef.current = now;
+      setVoiceStatus(message);
+    }
+  }
+
+
   async function speakReply(reply, language) {
     languageRef.current = language;
 
@@ -229,14 +218,18 @@ function App() {
 
   // SEND AUDIO TO GEMINI
   async function processAudio(blob) {
-    if (!blob || !blob.size || processingRef.current) {
+    if (
+      !blob ||
+      blob.size < MIN_AUDIO_SIZE ||
+      processingRef.current
+    ) {
       return;
     }
 
     processingRef.current = true;
 
     try {
-      setVoiceStatus("Understanding your speech...");
+      updateVoiceStatus("Understanding your speech...");
       setExpression("thinking");
 
       const base64 = await new Promise((resolve, reject) => {
@@ -269,6 +262,18 @@ function App() {
 
       if (!response.ok) {
         throw new Error(data.error || "Voice request failed.");
+      }
+
+      // Reject unclear recordings.
+      if (data.understood === false) {
+        setExpression("thinking");
+
+        await speakReply(
+          data.reply || "माफ़ कीजिए, कृपया दोबारा बोलें।",
+          data.language === "en-IN" ? "en-IN" : "hi-IN"
+        );
+
+        return;
       }
 
       if (data.transcript) {
@@ -305,7 +310,7 @@ function App() {
   }
 
 
-  // START AUDIO RECORDING
+  // START RECORDING
   function startRecording() {
     const stream = streamRef.current;
 
@@ -320,9 +325,7 @@ function App() {
     }
 
     try {
-      const options = MediaRecorder.isTypeSupported(
-        "audio/webm;codecs=opus"
-      )
+      const options = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? { mimeType: "audio/webm;codecs=opus" }
         : {};
 
@@ -330,7 +333,10 @@ function App() {
 
       audioChunksRef.current = [];
       recorderRef.current = recorder;
+
       recordingStartRef.current = Date.now();
+      speechStartRef.current = Date.now();
+      speechSeenRef.current = false;
 
       recorder.ondataavailable = (event) => {
         if (event.data && event.data.size > 0) {
@@ -350,15 +356,19 @@ function App() {
           listeningRef.current &&
           !speakingRef.current &&
           !loadingRef.current &&
-          blob.size > 1000
+          !processingRef.current &&
+          speechSeenRef.current &&
+          blob.size >= MIN_AUDIO_SIZE
         ) {
           processAudio(blob);
+        } else if (listeningRef.current) {
+          updateVoiceStatus(getLanguageStatus(languageRef.current));
         }
       };
 
       recorder.start();
 
-      setVoiceStatus("Listening to your question...");
+      updateVoiceStatus("Listening to your voice...");
 
     } catch (error) {
       console.error("Recording error:", error);
@@ -367,7 +377,7 @@ function App() {
   }
 
 
-  // STOP AUDIO RECORDING
+  // STOP RECORDING
   function stopRecording() {
     const recorder = recorderRef.current;
 
@@ -381,16 +391,13 @@ function App() {
   }
 
 
-  // AUTOMATIC MICROPHONE MONITORING
+  // AUTOMATIC VOICE DETECTION
   function monitorMicrophone() {
     const analyser = analyserRef.current;
 
-    if (!analyser || !listeningRef.current) {
-      return;
-    }
+    if (!analyser || !listeningRef.current) return;
 
     const samples = new Float32Array(analyser.fftSize);
-
     analyser.getFloatTimeDomainData(samples);
 
     let sum = 0;
@@ -402,15 +409,13 @@ function App() {
     const volume = Math.sqrt(sum / samples.length);
     const now = Date.now();
 
-    // Pause recording while AURA is speaking or processing.
+    // Never record AURA's own speech or process overlapping requests.
     if (
       speakingRef.current ||
       loadingRef.current ||
       processingRef.current
     ) {
-      if (recorderRef.current) {
-        stopRecording();
-      }
+      if (recorderRef.current) stopRecording();
 
       silenceStartRef.current = null;
 
@@ -420,12 +425,26 @@ function App() {
       return;
     }
 
-    // Detect the beginning of speech.
-    if (volume > 0.012) {
+    // Estimate a quiet-room noise floor when not recording.
+    if (!recorderRef.current && volume < 0.02) {
+      noiseFloorRef.current =
+        noiseFloorRef.current * 0.98 + volume * 0.02;
+    }
+
+    const threshold = Math.max(
+      VOICE_THRESHOLD,
+      noiseFloorRef.current * 3.5
+    );
+
+    if (volume > threshold) {
       silenceStartRef.current = null;
 
       if (!recorderRef.current) {
         startRecording();
+      }
+
+      if (recorderRef.current) {
+        speechSeenRef.current = true;
       }
 
     } else if (recorderRef.current) {
@@ -434,16 +453,16 @@ function App() {
       }
 
       const silentFor = now - silenceStartRef.current;
+      const recordingFor = now - recordingStartRef.current;
 
-      const recordingFor =
-        now - recordingStartRef.current;
-
-      // Stop after silence or maximum recording duration.
-      if (silentFor > 1700 && recordingFor > 1000) {
+      if (
+        silentFor > SILENCE_DURATION &&
+        recordingFor > MIN_SPEECH_TIME
+      ) {
         stopRecording();
         silenceStartRef.current = null;
 
-      } else if (recordingFor > 12000) {
+      } else if (recordingFor > MAX_RECORDING_TIME) {
         stopRecording();
         silenceStartRef.current = null;
       }
@@ -454,21 +473,17 @@ function App() {
   }
 
 
-  // ENABLE AURA VOICE
+  // ENABLE VOICE
   async function enableVoice() {
     if (listeningRef.current) return;
 
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error(
-          "Microphone access requires HTTPS or localhost."
-        );
+        throw new Error("Microphone requires HTTPS or localhost.");
       }
 
       if (!window.MediaRecorder) {
-        throw new Error(
-          "Audio recording is not supported by this browser."
-        );
+        throw new Error("Audio recording is not supported.");
       }
 
       setVoiceStatus("Requesting microphone permission...");
@@ -477,7 +492,8 @@ function App() {
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
-          autoGainControl: true
+          autoGainControl: true,
+          channelCount: 1
         }
       });
 
@@ -496,10 +512,16 @@ function App() {
       const analyser = audioContext.createAnalyser();
 
       analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.3;
+
       source.connect(analyser);
 
+      sourceRef.current = source;
       audioContextRef.current = audioContext;
       analyserRef.current = analyser;
+
+      noiseFloorRef.current = 0.003;
+      silenceStartRef.current = null;
 
       listeningRef.current = true;
 
@@ -526,7 +548,7 @@ function App() {
   }
 
 
-  // DISABLE AURA VOICE
+  // DISABLE VOICE
   function disableVoice() {
     listeningRef.current = false;
 
@@ -544,6 +566,7 @@ function App() {
       audioContextRef.current = null;
     }
 
+    sourceRef.current = null;
     analyserRef.current = null;
 
     setIsListening(false);
@@ -555,9 +578,7 @@ function App() {
   async function sendText(text) {
     const cleanText = text.trim();
 
-    if (!cleanText || loadingRef.current) {
-      return;
-    }
+    if (!cleanText || loadingRef.current) return;
 
     loadingRef.current = true;
 
@@ -589,7 +610,6 @@ function App() {
 
       addMessage("bot", data.reply);
 
-      // The backend returns the selected language.
       const language =
         data.language === "hi-IN" ? "hi-IN" : "en-IN";
 
@@ -659,7 +679,6 @@ function App() {
       <header className="topbar">
         <div className="brand">
           <div className="brand-icon">✦</div>
-
           <div>
             <h1>CAMBRIDGE CONVENT</h1>
             <span>INTELLIGENT AI ASSISTANT</span>
@@ -689,10 +708,7 @@ function App() {
             <span /> HOLOGRAPHIC AI
           </div>
 
-          <Robot
-            expression={expression}
-            speaking={speaking}
-          />
+          <Robot expression={expression} speaking={speaking} />
 
           <h2 className="robot-name">AURA</h2>
 
@@ -739,7 +755,7 @@ function App() {
 
                 window.open(
                   "https://www.google.com/search?q=" +
-                    encodeURIComponent(input.trim()),
+                  encodeURIComponent(input.trim()),
                   "_blank"
                 );
               }}
@@ -776,7 +792,6 @@ function App() {
             {loading && (
               <div className="message-row bot">
                 <div className="mini-avatar">✦</div>
-
                 <div className="message-bubble">
                   <span className="message-author">AURA</span>
                   <p>Thinking...</p>
@@ -789,16 +804,13 @@ function App() {
           </div>
 
 
-          <div
-            className="voice-controls"
-            style={{ padding: "12px", textAlign: "center" }}
-          >
+          <div className="voice-controls" style={{ padding: "12px", textAlign: "center" }}>
 
             <p>{voiceStatus}</p>
 
             <p style={{ fontSize: "12px", opacity: 0.7 }}>
-              Speak naturally in Hindi, English or Hinglish.
-              Say "Speak in Hindi" or "Speak in English" to change languages.
+              Smart Listening Mode: Hindi, English and Hinglish.
+              AURA resumes listening automatically after each reply.
             </p>
 
             {!isListening ? (
@@ -822,10 +834,7 @@ function App() {
           </div>
 
 
-          <form
-            className="chat-input-area"
-            onSubmit={sendMessage}
-          >
+          <form className="chat-input-area" onSubmit={sendMessage}>
 
             <input
               value={input}

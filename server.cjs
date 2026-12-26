@@ -24,10 +24,8 @@ async function startServer() {
   }
 
   const ai = new GoogleGenAI({ apiKey });
-
   const MODEL = "gemini-3.5-flash-lite";
 
-  // These maps are kept in memory while the server is running.
   const conversations = new Map();
   const languagePreferences = new Map();
 
@@ -41,20 +39,15 @@ IDENTITY:
 - Never claim to be human.
 
 LANGUAGE:
-- Understand English, Hindi, and Hinglish.
+- Understand English, Hindi and Hinglish.
 - Understand Hindi in Devanagari and Roman script.
 - Use natural Indian Hindi in Devanagari when Hindi is requested.
 - Use natural Indian English when English is requested.
-- Use simple, grammatically correct Hindi.
-- Avoid unnecessarily difficult Hindi vocabulary.
 - Follow the language instruction supplied with each request.
-- Never ask the user to select a language manually.
 
 GENERAL:
-- Be helpful, polite, accurate, and professional.
+- Be helpful, polite, accurate and professional.
 - Never invent facts.
-- If unsure, say so.
-- Explain difficult topics clearly.
 - Keep spoken answers concise.
 - Do not pronounce Markdown symbols or emojis.
 
@@ -80,18 +73,16 @@ SCHOOL RULES:
 - If information is unavailable, say so.
 `;
 
-  function getHistory(sessionId) {
-    return conversations.get(sessionId) || [];
+  function getHistory(id) {
+    return conversations.get(id) || [];
   }
 
-  function saveHistory(sessionId, history, message, reply) {
-    const updated = [
+  function saveHistory(id, history, message, reply) {
+    conversations.set(id, [
       ...history,
       { role: "user", parts: [{ text: message }] },
       { role: "model", parts: [{ text: reply }] }
-    ];
-
-    conversations.set(sessionId, updated.slice(-20));
+    ].slice(-20));
   }
 
   function parseJsonResponse(text) {
@@ -99,11 +90,7 @@ SCHOOL RULES:
       return JSON.parse(text);
     } catch {
       const match = String(text || "").match(/\{[\s\S]*\}/);
-
-      if (match) {
-        return JSON.parse(match[0]);
-      }
-
+      if (match) return JSON.parse(match[0]);
       throw new Error("Gemini returned invalid JSON.");
     }
   }
@@ -114,26 +101,24 @@ SCHOOL RULES:
 
   function getLanguageInstruction(language) {
     if (language === "hi-IN") {
-      return "Reply in natural Indian Hindi using Devanagari script. Continue speaking Hindi even if the user asks in English or Hinglish.";
+      return "Reply in natural Indian Hindi using Devanagari script, even if the user asks in English or Hinglish.";
     }
 
     if (language === "en-IN") {
-      return "Reply in natural Indian English. Continue speaking English even if the user asks in Hindi or Hinglish.";
+      return "Reply in natural Indian English, even if the user asks in Hindi or Hinglish.";
     }
 
-    return "Detect the language of the user's message. Reply in that language. If the user speaks Hindi or Hinglish, reply in natural Hindi using Devanagari script.";
+    return "Detect the user's language and reply in that language. For Hindi or Hinglish, use natural Hindi in Devanagari.";
   }
 
   function getCreatorReply(language) {
-    if (language === "hi-IN") {
-      return "मुझे Cambridge Convent के लिए Adarsh Verma ने बनाया और विकसित किया है।";
-    }
-
-    return "I was created and developed by Adarsh Verma for Cambridge Convent.";
+    return language === "hi-IN"
+      ? "मुझे Cambridge Convent के लिए Adarsh Verma ने बनाया और विकसित किया है।"
+      : "I was created and developed by Adarsh Verma for Cambridge Convent.";
   }
 
-  async function generateReply(message, sessionId, language) {
-    const history = getHistory(sessionId);
+  async function generateReply(message, id, language) {
+    const history = getHistory(id);
 
     const result = await ai.models.generateContent({
       model: MODEL,
@@ -146,9 +131,7 @@ SCHOOL RULES:
         {
           role: "user",
           parts: [{
-            text:
-              message +
-              "\n\nLanguage instruction: " +
+            text: message + "\n\nLanguage instruction: " +
               getLanguageInstruction(language)
           }]
         }
@@ -161,12 +144,18 @@ SCHOOL RULES:
       throw new Error("Gemini returned an empty response.");
     }
 
-    saveHistory(sessionId, history, message, reply);
-
+    saveHistory(id, history, message, reply);
     return reply;
   }
 
-  // HEALTH CHECK
+  function getResponseLanguage(reply, preference) {
+    if (preference === "hi-IN" || preference === "en-IN") {
+      return preference;
+    }
+
+    return /[\u0900-\u097F]/.test(reply) ? "hi-IN" : "en-IN";
+  }
+
   app.get("/api/health", (req, res) => {
     res.json({
       status: "Cambridge Convent chatbot is running!",
@@ -194,8 +183,8 @@ SCHOOL RULES:
         });
       }
 
-      const sessionId = String(req.body.sessionId || "default");
-      const preference = languagePreferences.get(sessionId) || "auto";
+      const id = String(req.body.sessionId || "default").slice(0, 100);
+      const preference = languagePreferences.get(id) || "auto";
 
       let reply;
 
@@ -204,29 +193,14 @@ SCHOOL RULES:
           preference === "hi-IN" ? "hi-IN" : "en-IN"
         );
 
-        const history = getHistory(sessionId);
-        saveHistory(sessionId, history, message, reply);
+        saveHistory(id, getHistory(id), message, reply);
       } else {
-        reply = await generateReply(
-          message,
-          sessionId,
-          preference
-        );
+        reply = await generateReply(message, id, preference);
       }
-
-      // In automatic mode, identify the reply language.
-      const responseLanguage =
-        preference === "hi-IN"
-          ? "hi-IN"
-          : preference === "en-IN"
-            ? "en-IN"
-            : /[\u0900-\u097F]/.test(reply)
-              ? "hi-IN"
-              : "en-IN";
 
       return res.json({
         reply,
-        language: responseLanguage
+        language: getResponseLanguage(reply, preference)
       });
 
     } catch (error) {
@@ -238,29 +212,31 @@ SCHOOL RULES:
     }
   });
 
-  // VOICE INPUT: AUDIO TRANSCRIPTION AND LANGUAGE DETECTION
+  // VOICE INPUT
   app.post("/api/voice", async (req, res) => {
     try {
       const { audioBase64, mimeType, sessionId } = req.body;
 
       if (
         typeof audioBase64 !== "string" ||
-        !audioBase64.length
+        !audioBase64.trim()
       ) {
         return res.status(400).json({
           error: "No audio was received."
         });
       }
 
-      if (audioBase64.length > 12 * 1024 * 1024) {
+      if (
+        audioBase64.length > 12 * 1024 * 1024 ||
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(audioBase64)
+      ) {
         return res.status(413).json({
-          error: "Audio recording is too large."
+          error: "Audio recording is too large or invalid."
         });
       }
 
-      const id = String(sessionId || "default");
-      const currentPreference =
-        languagePreferences.get(id) || "auto";
+      const id = String(sessionId || "default").slice(0, 100);
+      const preference = languagePreferences.get(id) || "auto";
 
       const safeMimeType =
         typeof mimeType === "string" &&
@@ -268,17 +244,18 @@ SCHOOL RULES:
           ? mimeType.split(";")[0]
           : "audio/webm";
 
-      // Step 1: Understand the audio and identify commands.
+      // Ask Gemini to reject unclear or absent speech.
       const transcriptionResult = await ai.models.generateContent({
         model: MODEL,
         config: {
           systemInstruction: `
-You are AURA's speech recognition and language detection system.
-Understand English, Hindi, and Hinglish.
-Understand Hindi spoken in Devanagari or Roman script.
-Transcribe the actual spoken words accurately.
-Do not translate the transcript.
-          `,
+You are AURA's speech recognition system.
+Understand English, Hindi and Hinglish.
+Hindi may be spoken in Devanagari or Roman-script words.
+Transcribe only words that are actually audible.
+Never guess missing words.
+If speech is unclear, report low confidence.
+`,
           temperature: 0.1,
           responseMimeType: "application/json"
         },
@@ -293,23 +270,26 @@ Do not translate the transcript.
             },
             {
               text: `
-Listen to the audio and return ONLY valid JSON:
+Return ONLY valid JSON in this format:
 {
-  "transcript": "actual spoken words",
+  "transcript": "recognized spoken words or empty string",
   "language": "hi-IN or en-IN",
-  "command": "hindi, english, or none"
+  "command": "hindi, english, or none",
+  "speechDetected": true,
+  "confidence": "high, medium, or low"
 }
 
 Rules:
-- Detect the language actually spoken.
-- Hindi written in Roman letters is still Hindi.
-- Understand mixed Hindi-English speech.
-- If the user asks you to speak in Hindi, command must be "hindi".
-- If the user asks you to speak in English, command must be "english".
-- Otherwise command must be "none".
-- Do not invent words.
-- Do not translate the transcript.
-              `
+- Do not invent or translate words.
+- Hindi in Roman letters is Hindi.
+- Detect mixed Hindi-English speech.
+- "Speak in Hindi" means command "hindi".
+- "Speak in English" means command "english".
+- Otherwise command is "none".
+- If there is no clear speech, use an empty transcript,
+  speechDetected false and confidence low.
+- If speech cannot be understood reliably, use confidence low.
+`
             }
           ]
         }]
@@ -323,12 +303,28 @@ Rules:
         detected.transcript || ""
       ).trim();
 
-      if (!transcript) {
-        throw new Error("Gemini could not recognize the speech.");
+      const confidence = String(
+        detected.confidence || "low"
+      ).toLowerCase();
+
+      const speechDetected = detected.speechDetected === true;
+
+      // Reject uncertain recordings instead of guessing.
+      if (
+        !speechDetected ||
+        !transcript ||
+        confidence === "low"
+      ) {
+        return res.json({
+          understood: false,
+          transcript: "",
+          reply: "माफ़ कीजिए, आपकी आवाज़ साफ़ नहीं सुनाई दी। कृपया थोड़ा स्पष्ट बोलें।",
+          language: "hi-IN",
+          command: "none"
+        });
       }
 
-      // Step 2: Apply language command before generating the reply.
-      let selectedLanguage = currentPreference;
+      let selectedLanguage = preference;
 
       const command = String(
         detected.command || "none"
@@ -342,31 +338,22 @@ Rules:
         languagePreferences.set(id, "en-IN");
       } else if (selectedLanguage === "auto") {
         selectedLanguage =
-          detected.language === "hi-IN"
-            ? "hi-IN"
-            : "en-IN";
+          detected.language === "hi-IN" ? "hi-IN" : "en-IN";
       }
 
       let reply;
 
-      // Language commands receive a confirmation.
       if (command === "hindi") {
         reply = "ठीक है। अब मैं आपसे हिंदी में बात करूँगा।";
-
-        const history = getHistory(id);
-        saveHistory(id, history, transcript, reply);
+        saveHistory(id, getHistory(id), transcript, reply);
 
       } else if (command === "english") {
         reply = "Certainly. I will speak with you in English now.";
-
-        const history = getHistory(id);
-        saveHistory(id, history, transcript, reply);
+        saveHistory(id, getHistory(id), transcript, reply);
 
       } else if (isCreatorQuestion(transcript)) {
         reply = getCreatorReply(selectedLanguage);
-
-        const history = getHistory(id);
-        saveHistory(id, history, transcript, reply);
+        saveHistory(id, getHistory(id), transcript, reply);
 
       } else {
         reply = await generateReply(
@@ -377,6 +364,7 @@ Rules:
       }
 
       return res.json({
+        understood: true,
         transcript,
         reply,
         language: selectedLanguage,
@@ -400,7 +388,7 @@ Rules:
 
     res.sendFile(
       path.join(frontendPath, "index.html"),
-      (error) => {
+      error => {
         if (error) next(error);
       }
     );
@@ -413,7 +401,7 @@ Rules:
   });
 }
 
-startServer().catch((error) => {
+startServer().catch(error => {
   console.error("SERVER START ERROR:", error);
   process.exit(1);
 });
