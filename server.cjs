@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 const path = require("path");
@@ -464,6 +463,8 @@ Rules:
       const detected = parseJsonResponse(
         transcriptionResult.text || ""
       );
+
+      console.log("AURA VOICE DETECTION:", detected);
 
       const transcript = String(
         detected.transcript || ""
