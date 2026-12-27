@@ -469,23 +469,14 @@ Rules:
         detected.transcript || ""
       ).trim();
 
-      const confidence = String(
-        detected.confidence || "low"
-      ).toLowerCase();
-
-      const speechDetected =
-        detected.speechDetected === true;
-
-      // REJECT UNCLEAR RECORDINGS
-      if (
-        !speechDetected ||
-        !transcript ||
-        confidence === "low"
-      ) {
+      // UPDATED VOICE RECOGNITION CHECK
+      // Reject only when no words were transcribed.
+      // A low confidence label alone will not reject a transcript.
+      if (!transcript) {
         return res.json({
           understood: false,
           transcript: "",
-          reply: "माफ़ कीजिए, आपकी आवाज़ साफ़ नहीं सुनाई दी। कृपया थोड़ा स्पष्ट बोलें।",
+          reply: "माफ़ कीजिए, आपकी आवाज़ सुनाई नहीं दी। कृपया दोबारा बोलें।",
           language: "hi-IN",
           command: "none"
         });
