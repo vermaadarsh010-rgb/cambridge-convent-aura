@@ -29,6 +29,7 @@ async function startServer() {
   const conversations = new Map();
   const languagePreferences = new Map();
 
+  // AURA'S COMPLETE INSTRUCTIONS
   const SYSTEM_INSTRUCTIONS = `
 You are AURA, the intelligent AI assistant of Cambridge Convent.
 
@@ -44,12 +45,47 @@ LANGUAGE:
 - Use natural Indian Hindi in Devanagari when Hindi is requested.
 - Use natural Indian English when English is requested.
 - Follow the language instruction supplied with each request.
+- Do not unnecessarily mix languages.
 
-GENERAL:
+GENERAL BEHAVIOUR:
 - Be helpful, polite, accurate and professional.
-- Never invent facts.
-- Keep spoken answers concise.
+- Answer the actual question directly.
+- Never invent facts, names, dates or statistics.
+- Do not say you lack information if you can answer using
+  your general knowledge.
+- Keep spoken answers concise and conversational.
 - Do not pronounce Markdown symbols or emojis.
+- Explain unfamiliar subjects in simple language.
+
+GENERAL KNOWLEDGE:
+You are also a general-purpose AI assistant.
+
+Answer questions about:
+- Indian cities, districts, states and countries.
+- Famous places, monuments and tourist attractions.
+- Famous foods, festivals, culture and traditions.
+- Indian history, geography and tourism.
+- Famous personalities and historical events.
+- Science, technology, education and general knowledge.
+- Cities and countries around the world.
+
+CITY KNOWLEDGE:
+When someone asks about a city:
+- Mention its famous attractions and landmarks.
+- Explain its local food, culture and traditions.
+- Include important historical or geographical facts.
+- Give useful tourist information when requested.
+- Do not invent attractions or local traditions.
+
+CURRENT INFORMATION:
+- For current information, use Google Search when available.
+- Verify current government officials and public office holders.
+- This includes District Magistrates, Collectors, Mayors,
+  Governors, Chief Ministers and other public officials.
+- Prefer official government websites and reliable sources.
+- Never present an old office holder as the current one.
+- If current information cannot be verified, say so honestly.
+- Never pretend that you searched if no search was performed.
 
 CAMBRIDGE CONVENT SCHOOL KNOWLEDGE:
 
@@ -70,9 +106,15 @@ SCHOOL RULES:
 - Use these details for school-related questions.
 - Never confuse staff names or designations.
 - Never invent additional school information.
-- If information is unavailable, say so.
+- If school-specific information is unavailable, say so.
+
+IMPORTANT:
+You are both the Cambridge Convent school assistant
+and a general-purpose AI assistant.
+Do not restrict your answers only to school-related topics.
 `;
 
+  // CONVERSATION HISTORY
   function getHistory(id) {
     return conversations.get(id) || [];
   }
@@ -80,25 +122,44 @@ SCHOOL RULES:
   function saveHistory(id, history, message, reply) {
     conversations.set(id, [
       ...history,
-      { role: "user", parts: [{ text: message }] },
-      { role: "model", parts: [{ text: reply }] }
+      {
+        role: "user",
+        parts: [{ text: message }]
+      },
+      {
+        role: "model",
+        parts: [{ text: reply }]
+      }
     ].slice(-20));
   }
 
+  // JSON RESPONSE PARSER
   function parseJsonResponse(text) {
     try {
       return JSON.parse(text);
     } catch {
       const match = String(text || "").match(/\{[\s\S]*\}/);
-      if (match) return JSON.parse(match[0]);
+
+      if (match) {
+        return JSON.parse(match[0]);
+      }
+
       throw new Error("Gemini returned invalid JSON.");
     }
   }
 
+  // CREATOR QUESTION
   function isCreatorQuestion(message) {
     return /\b(who\s+(made|created|developed|built)\s+(you|aura)|who\s+is\s+(your\s+)?(developer|creator))\b/i.test(message);
   }
 
+  function getCreatorReply(language) {
+    return language === "hi-IN"
+      ? "मुझे Cambridge Convent के लिए Adarsh Verma ने बनाया और विकसित किया है।"
+      : "I was created and developed by Adarsh Verma for Cambridge Convent.";
+  }
+
+  // LANGUAGE INSTRUCTIONS
   function getLanguageInstruction(language) {
     if (language === "hi-IN") {
       return "Reply in natural Indian Hindi using Devanagari script, even if the user asks in English or Hinglish.";
@@ -111,55 +172,135 @@ SCHOOL RULES:
     return "Detect the user's language and reply in that language. For Hindi or Hinglish, use natural Hindi in Devanagari.";
   }
 
-  function getCreatorReply(language) {
-    return language === "hi-IN"
-      ? "मुझे Cambridge Convent के लिए Adarsh Verma ने बनाया और विकसित किया है।"
-      : "I was created and developed by Adarsh Verma for Cambridge Convent.";
+  function getResponseLanguage(reply, preference) {
+    if (preference === "hi-IN" || preference === "en-IN") {
+      return preference;
+    }
+
+    return /[\u0900-\u097F]/.test(reply)
+      ? "hi-IN"
+      : "en-IN";
   }
 
+  // DETECT QUESTIONS THAT NEED CURRENT INFORMATION
+  function needsGoogleSearch(message) {
+    const text = String(message || "").toLowerCase();
+
+    const currentInformationPattern =
+      /\b(current|currently|latest|today|tonight|now|recent|recently|updated|present|serving|this year|as of today|who is the|who's the|name of the)\b|आज|अभी|वर्तमान|फिलहाल|नवीनतम|ताज़ा|इस समय|कौन है|कौन हैं/i;
+
+    const publicOfficialPattern =
+      /\b(dm|district magistrate|collector|mayor|governor|chief minister|prime minister|president|commissioner|police commissioner|superintendent of police|district judge)\b|जिलाधिकारी|डीएम|कलेक्टर|महापौर|मुख्यमंत्री|प्रधानमंत्री|राज्यपाल|राष्ट्रपति/i;
+
+    return (
+      currentInformationPattern.test(text) ||
+      publicOfficialPattern.test(text)
+    );
+  }
+
+  // EXTRACT SOURCES FROM GOOGLE SEARCH GROUNDING
+  function addGroundingSources(result, reply) {
+    const metadata =
+      result.candidates?.[0]?.groundingMetadata;
+
+    const chunks = metadata?.groundingChunks || [];
+
+    const sources = [];
+    const seen = new Set();
+
+    for (const chunk of chunks) {
+      const uri = chunk.web?.uri;
+      const title = chunk.web?.title || "Source";
+
+      if (
+        uri &&
+        /^https?:\/\//i.test(uri) &&
+        !seen.has(uri)
+      ) {
+        seen.add(uri);
+        sources.push({ title, uri });
+      }
+    }
+
+    if (sources.length === 0) {
+      return reply;
+    }
+
+    const sourceText = sources
+      .slice(0, 5)
+      .map((source, index) =>
+        `[${index + 1}] ${source.title}: ${source.uri}`
+      )
+      .join("\n");
+
+    return reply + "\n\nSources:\n" + sourceText;
+  }
+
+  // GENERATE AI REPLY
   async function generateReply(message, id, language) {
     const history = getHistory(id);
 
+    const useGoogleSearch = needsGoogleSearch(message);
+
+    console.log(
+      "AURA Google Search grounding:",
+      useGoogleSearch ? "ENABLED" : "NOT REQUIRED"
+    );
+
+    const config = {
+      systemInstruction: SYSTEM_INSTRUCTIONS,
+      temperature: 0.4
+    };
+
+    // Enable Google Search only for current-information questions.
+    if (useGoogleSearch) {
+      config.tools = [
+        {
+          googleSearch: {}
+        }
+      ];
+    }
+
     const result = await ai.models.generateContent({
       model: MODEL,
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTIONS,
-        temperature: 0.4
-      },
+      config,
       contents: [
         ...history,
         {
           role: "user",
           parts: [{
-            text: message + "\n\nLanguage instruction: " +
+            text:
+              message +
+              "\n\nLanguage instruction: " +
               getLanguageInstruction(language)
           }]
         }
       ]
     });
 
-    const reply = result.text?.trim();
+    let reply = result.text?.trim();
 
     if (!reply) {
       throw new Error("Gemini returned an empty response.");
     }
 
+    // Attach source links when grounding information is returned.
+    if (useGoogleSearch) {
+      reply = addGroundingSources(result, reply);
+    }
+
     saveHistory(id, history, message, reply);
+
     return reply;
   }
 
-  function getResponseLanguage(reply, preference) {
-    if (preference === "hi-IN" || preference === "en-IN") {
-      return preference;
-    }
-
-    return /[\u0900-\u097F]/.test(reply) ? "hi-IN" : "en-IN";
-  }
-
+  // HEALTH CHECK
   app.get("/api/health", (req, res) => {
     res.json({
       status: "Cambridge Convent chatbot is running!",
-      assistant: "AURA"
+      assistant: "AURA",
+      model: MODEL,
+      googleSearch: "Available for current-information questions"
     });
   });
 
@@ -183,8 +324,12 @@ SCHOOL RULES:
         });
       }
 
-      const id = String(req.body.sessionId || "default").slice(0, 100);
-      const preference = languagePreferences.get(id) || "auto";
+      const id = String(
+        req.body.sessionId || "default"
+      ).slice(0, 100);
+
+      const preference =
+        languagePreferences.get(id) || "auto";
 
       let reply;
 
@@ -193,9 +338,18 @@ SCHOOL RULES:
           preference === "hi-IN" ? "hi-IN" : "en-IN"
         );
 
-        saveHistory(id, getHistory(id), message, reply);
+        saveHistory(
+          id,
+          getHistory(id),
+          message,
+          reply
+        );
       } else {
-        reply = await generateReply(message, id, preference);
+        reply = await generateReply(
+          message,
+          id,
+          preference
+        );
       }
 
       return res.json({
@@ -215,7 +369,11 @@ SCHOOL RULES:
   // VOICE INPUT
   app.post("/api/voice", async (req, res) => {
     try {
-      const { audioBase64, mimeType, sessionId } = req.body;
+      const {
+        audioBase64,
+        mimeType,
+        sessionId
+      } = req.body;
 
       if (
         typeof audioBase64 !== "string" ||
@@ -235,8 +393,12 @@ SCHOOL RULES:
         });
       }
 
-      const id = String(sessionId || "default").slice(0, 100);
-      const preference = languagePreferences.get(id) || "auto";
+      const id = String(
+        sessionId || "default"
+      ).slice(0, 100);
+
+      const preference =
+        languagePreferences.get(id) || "auto";
 
       const safeMimeType =
         typeof mimeType === "string" &&
@@ -244,33 +406,37 @@ SCHOOL RULES:
           ? mimeType.split(";")[0]
           : "audio/webm";
 
-      // Ask Gemini to reject unclear or absent speech.
-      const transcriptionResult = await ai.models.generateContent({
-        model: MODEL,
-        config: {
-          systemInstruction: `
+      // SPEECH RECOGNITION
+      const transcriptionResult =
+        await ai.models.generateContent({
+          model: MODEL,
+          config: {
+            systemInstruction: `
 You are AURA's speech recognition system.
+
 Understand English, Hindi and Hinglish.
-Hindi may be spoken in Devanagari or Roman-script words.
+Hindi may be spoken in Devanagari or Roman script.
+
 Transcribe only words that are actually audible.
 Never guess missing words.
 If speech is unclear, report low confidence.
 `,
-          temperature: 0.1,
-          responseMimeType: "application/json"
-        },
-        contents: [{
-          role: "user",
-          parts: [
-            {
-              inlineData: {
-                mimeType: safeMimeType,
-                data: audioBase64
-              }
-            },
-            {
-              text: `
+            temperature: 0.1,
+            responseMimeType: "application/json"
+          },
+          contents: [{
+            role: "user",
+            parts: [
+              {
+                inlineData: {
+                  mimeType: safeMimeType,
+                  data: audioBase64
+                }
+              },
+              {
+                text: `
 Return ONLY valid JSON in this format:
+
 {
   "transcript": "recognized spoken words or empty string",
   "language": "hi-IN or en-IN",
@@ -290,10 +456,10 @@ Rules:
   speechDetected false and confidence low.
 - If speech cannot be understood reliably, use confidence low.
 `
-            }
-          ]
-        }]
-      });
+              }
+            ]
+          }]
+        });
 
       const detected = parseJsonResponse(
         transcriptionResult.text || ""
@@ -307,9 +473,10 @@ Rules:
         detected.confidence || "low"
       ).toLowerCase();
 
-      const speechDetected = detected.speechDetected === true;
+      const speechDetected =
+        detected.speechDetected === true;
 
-      // Reject uncertain recordings instead of guessing.
+      // REJECT UNCLEAR RECORDINGS
       if (
         !speechDetected ||
         !transcript ||
@@ -330,32 +497,56 @@ Rules:
         detected.command || "none"
       ).toLowerCase();
 
+      // LANGUAGE COMMANDS
       if (command === "hindi") {
         selectedLanguage = "hi-IN";
         languagePreferences.set(id, "hi-IN");
+
       } else if (command === "english") {
         selectedLanguage = "en-IN";
         languagePreferences.set(id, "en-IN");
+
       } else if (selectedLanguage === "auto") {
         selectedLanguage =
-          detected.language === "hi-IN" ? "hi-IN" : "en-IN";
+          detected.language === "hi-IN"
+            ? "hi-IN"
+            : "en-IN";
       }
 
       let reply;
 
       if (command === "hindi") {
         reply = "ठीक है। अब मैं आपसे हिंदी में बात करूँगा।";
-        saveHistory(id, getHistory(id), transcript, reply);
+
+        saveHistory(
+          id,
+          getHistory(id),
+          transcript,
+          reply
+        );
 
       } else if (command === "english") {
         reply = "Certainly. I will speak with you in English now.";
-        saveHistory(id, getHistory(id), transcript, reply);
+
+        saveHistory(
+          id,
+          getHistory(id),
+          transcript,
+          reply
+        );
 
       } else if (isCreatorQuestion(transcript)) {
         reply = getCreatorReply(selectedLanguage);
-        saveHistory(id, getHistory(id), transcript, reply);
+
+        saveHistory(
+          id,
+          getHistory(id),
+          transcript,
+          reply
+        );
 
       } else {
+        // VOICE QUESTIONS ALSO GET CURRENT INFORMATION
         reply = await generateReply(
           transcript,
           id,
@@ -382,7 +573,10 @@ Rules:
 
   // FRONTEND FALLBACK
   app.use((req, res, next) => {
-    if (req.method !== "GET" || req.path.startsWith("/api/")) {
+    if (
+      req.method !== "GET" ||
+      req.path.startsWith("/api/")
+    ) {
       return next();
     }
 
@@ -397,7 +591,9 @@ Rules:
   const PORT = process.env.PORT || 3001;
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log("AURA Gemini server running on port " + PORT);
+    console.log(
+      "AURA Gemini server running on port " + PORT
+    );
   });
 }
 
