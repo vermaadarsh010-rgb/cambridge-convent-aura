@@ -23,8 +23,17 @@ async function startServer() {
     throw new Error("GEMINI_API_KEY is missing.");
   }
 
-  const ai = new GoogleGenAI({ apiKey });
+  // Gemini TTS requires v1beta.
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      apiVersion: "v1beta"
+    }
+  });
+
   const MODEL = "gemini-3.5-flash-lite";
+  const TTS_MODEL = "gemini-3.8-flash-tts";
+  const TTS_VOICE = "Charon";
 
   const conversations = new Map();
   const languagePreferences = new Map();
@@ -50,7 +59,7 @@ GENERAL BEHAVIOUR:
 - Be helpful, polite, accurate and professional.
 - Answer the actual question directly.
 - Never invent facts, names, dates or statistics.
-- Do not say you lack information if you can answer using your general knowledge.
+- Do not say you lack information if you can answer using general knowledge.
 - Keep spoken answers concise and conversational.
 - Do not pronounce Markdown symbols or emojis.
 - Explain unfamiliar subjects in simple language.
@@ -109,7 +118,7 @@ SCHOOL RULES:
 IMPORTANT:
 You are both the Cambridge Convent school assistant
 and a general-purpose AI assistant.
-Do not restrict your answers only to school-related topics.
+Do not restrict answers only to school-related topics.
 `;
 
   // CONVERSATION HISTORY
@@ -184,7 +193,7 @@ Do not restrict your answers only to school-related topics.
       : "en-IN";
   }
 
-  // DETECT CURRENT INFORMATION QUESTIONS
+  // CURRENT INFORMATION DETECTION
 
   function needsGoogleSearch(message) {
     const text = String(message || "").toLowerCase();
@@ -201,7 +210,7 @@ Do not restrict your answers only to school-related topics.
     );
   }
 
-  // EXTRACT GOOGLE SEARCH SOURCES
+  // GOOGLE SEARCH SOURCES
 
   function addGroundingSources(result, reply) {
     const metadata =
@@ -226,9 +235,7 @@ Do not restrict your answers only to school-related topics.
       }
     }
 
-    if (sources.length === 0) {
-      return reply;
-    }
+    if (!sources.length) return reply;
 
     const sourceText = sources
       .slice(0, 5)
@@ -260,14 +267,8 @@ Do not restrict your answers only to school-related topics.
     };
 
     if (useGoogleSearch) {
-      config.tools = [
-        {
-          googleSearch: {}
-        }
-      ];
+      config.tools = [{ googleSearch: {} }];
     }
-
-    console.log("AURA SENDING REQUEST TO GEMINI...");
 
     let result;
 
@@ -288,10 +289,8 @@ Do not restrict your answers only to school-related topics.
           }
         ]
       });
-
     } catch (error) {
-      console.error("GEMINI REQUEST FAILED:", error.message);
-      console.error("GEMINI ERROR DETAILS:", error);
+      console.error("GEMINI REQUEST FAILED:", error);
       throw error;
     }
 
@@ -319,6 +318,7 @@ Do not restrict your answers only to school-related topics.
       status: "Cambridge Convent chatbot is running!",
       assistant: "AURA",
       model: MODEL,
+      speechModel: TTS_MODEL,
       googleSearch: "Available for current-information questions"
     });
   });
@@ -358,19 +358,9 @@ Do not restrict your answers only to school-related topics.
           preference === "hi-IN" ? "hi-IN" : "en-IN"
         );
 
-        saveHistory(
-          id,
-          getHistory(id),
-          message,
-          reply
-        );
-
+        saveHistory(id, getHistory(id), message, reply);
       } else {
-        reply = await generateReply(
-          message,
-          id,
-          preference
-        );
+        reply = await generateReply(message, id, preference);
       }
 
       return res.json({
@@ -380,10 +370,83 @@ Do not restrict your answers only to school-related topics.
 
     } catch (error) {
       console.error("GEMINI CHAT ERROR:", error);
-      console.error("CHAT ERROR MESSAGE:", error.message);
 
       return res.status(500).json({
         error: "AURA could not generate a reply. Please try again."
+      });
+    }
+  });
+
+  // GEMINI TEXT-TO-SPEECH
+
+  app.post("/api/speech", async (req, res) => {
+    try {
+      const text = String(req.body.text || "")
+        .split(/\n\s*Sources:\s*/i)[0]
+        .replace(/```[\s\S]*?```/g, "")
+        .replace(/\*\*/g, "")
+        .replace(/[*_`#]/g, "")
+        .replace(/^\s*[-•]\s+/gm, "")
+        .trim();
+
+      if (!text) {
+        return res.status(400).json({
+          error: "No text was provided for speech."
+        });
+      }
+
+      if (text.length > 6000) {
+        return res.status(400).json({
+          error: "Speech text is too long."
+        });
+      }
+
+      console.log("AURA GENERATING SPEECH...");
+
+      const interaction = await ai.interactions.create({
+        model: TTS_MODEL,
+
+        input: [{
+          type: "user_input",
+          content: [{
+            type: "text",
+            text,
+            annotations: [{
+              type: "speech_metadata",
+              style: "Clear, friendly, natural conversational delivery with a confident Indian English or Hindi pronunciation."
+            }]
+          }]
+        }],
+
+        response_format: {
+          type: "audio"
+        },
+
+        generation_config: {
+          speech_config: [
+            { voice: TTS_VOICE }
+          ]
+        }
+      });
+
+      const audioBase64 = interaction.output_audio?.data;
+
+      if (!audioBase64) {
+        throw new Error("Gemini did not return audio.");
+      }
+
+      console.log("AURA SPEECH GENERATED SUCCESSFULLY.");
+
+      return res.json({
+        audioBase64,
+        mimeType: "audio/wav"
+      });
+
+    } catch (error) {
+      console.error("AURA SPEECH ERROR:", error);
+
+      return res.status(500).json({
+        error: "AURA could not generate speech. Please try again."
       });
     }
   });
@@ -431,11 +494,10 @@ Do not restrict your answers only to school-related topics.
 
       console.log("AURA RECEIVED VOICE REQUEST.");
 
-      // SPEECH RECOGNITION
-
       const transcriptionResult =
         await ai.models.generateContent({
           model: MODEL,
+
           config: {
             systemInstruction: `
 You are AURA's speech recognition system.
@@ -450,6 +512,7 @@ If speech is unclear, report low confidence.
             temperature: 0.1,
             responseMimeType: "application/json"
           },
+
           contents: [{
             role: "user",
             parts: [
@@ -491,8 +554,6 @@ Rules:
         transcriptionResult.text || ""
       );
 
-      console.log("AURA VOICE DETECTION:", detected);
-
       const transcript = String(
         detected.transcript || ""
       ).trim();
@@ -512,8 +573,6 @@ Rules:
       const command = String(
         detected.command || "none"
       ).toLowerCase();
-
-      // LANGUAGE COMMANDS
 
       if (command === "hindi") {
         selectedLanguage = "hi-IN";
@@ -535,32 +594,17 @@ Rules:
       if (command === "hindi") {
         reply = "ठीक है। अब मैं आपसे हिंदी में बात करूँगा।";
 
-        saveHistory(
-          id,
-          getHistory(id),
-          transcript,
-          reply
-        );
+        saveHistory(id, getHistory(id), transcript, reply);
 
       } else if (command === "english") {
         reply = "Certainly. I will speak with you in English now.";
 
-        saveHistory(
-          id,
-          getHistory(id),
-          transcript,
-          reply
-        );
+        saveHistory(id, getHistory(id), transcript, reply);
 
       } else if (isCreatorQuestion(transcript)) {
         reply = getCreatorReply(selectedLanguage);
 
-        saveHistory(
-          id,
-          getHistory(id),
-          transcript,
-          reply
-        );
+        saveHistory(id, getHistory(id), transcript, reply);
 
       } else {
         reply = await generateReply(
@@ -580,7 +624,6 @@ Rules:
 
     } catch (error) {
       console.error("GEMINI VOICE ERROR:", error);
-      console.error("VOICE ERROR MESSAGE:", error.message);
 
       return res.status(500).json({
         error: "AURA could not understand the recording. Please try again."
