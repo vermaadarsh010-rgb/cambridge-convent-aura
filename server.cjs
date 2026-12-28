@@ -31,8 +31,6 @@ async function startServer() {
   });
 
   const MODEL = "gemini-3.5-flash-lite";
-
-  // Faster TTS model; same Charon voice.
   const TTS_MODEL = "gemini-3.8-flash-lite-tts";
   const TTS_VOICE = "Charon";
 
@@ -45,7 +43,7 @@ You are AURA, the intelligent AI assistant of Cambridge Convent.
 IDENTITY:
 - Your name is AURA.
 - You are the AI assistant of Cambridge Convent.
-- You were created and developed by Adarsh Verma for Cambridge Convent.
+- You were created and developed by it team for Cambridge Convent.
 - Never claim to be human.
 
 LANGUAGE:
@@ -321,6 +319,7 @@ Do not restrict answers only to school-related topics.
       model: MODEL,
       speechModel: TTS_MODEL,
       speechVoice: TTS_VOICE,
+      speechCharacterLimit: 500,
       googleSearch: "Available for current-information questions"
     });
   });
@@ -379,7 +378,7 @@ Do not restrict answers only to school-related topics.
     }
   });
 
-  // CLEAN SPEECH TEXT
+  // CLEAN SPEECH TEXT - OPTIMIZED
 
   function prepareSpeechText(input) {
     let text = String(input || "")
@@ -395,10 +394,11 @@ Do not restrict answers only to school-related topics.
       .replace(/\s+/g, " ")
       .trim();
 
-    // Shorter TTS input can reduce synthesis time.
-    // Full written answers are not changed.
-    if (text.length > 1200) {
-      const shortened = text.slice(0, 1200);
+    // Shorter speech input reduces the amount of audio to generate.
+    // Full written answers remain unchanged.
+
+    if (text.length > 500) {
+      const shortened = text.slice(0, 500);
 
       const lastSentence = Math.max(
         shortened.lastIndexOf("."),
@@ -406,7 +406,7 @@ Do not restrict answers only to school-related topics.
         shortened.lastIndexOf("!")
       );
 
-      text = lastSentence > 400
+      text = lastSentence > 200
         ? shortened.slice(0, lastSentence + 1)
         : shortened.slice(
             0,
@@ -442,7 +442,7 @@ Do not restrict answers only to school-related topics.
     return null;
   }
 
-  // FASTER GEMINI TEXT-TO-SPEECH
+  // GEMINI TEXT-TO-SPEECH
 
   app.post("/api/speech", async (req, res) => {
     const startTime = Date.now();
