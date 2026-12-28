@@ -23,7 +23,6 @@ async function startServer() {
     throw new Error("GEMINI_API_KEY is missing.");
   }
 
-  // Gemini TTS requires v1beta.
   const ai = new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -32,7 +31,9 @@ async function startServer() {
   });
 
   const MODEL = "gemini-3.5-flash-lite";
-  const TTS_MODEL = "gemini-3.8-flash-tts";
+
+  // Faster TTS model; same Charon voice.
+  const TTS_MODEL = "gemini-3.8-flash-lite-tts";
   const TTS_VOICE = "Charon";
 
   const conversations = new Map();
@@ -319,6 +320,7 @@ Do not restrict answers only to school-related topics.
       assistant: "AURA",
       model: MODEL,
       speechModel: TTS_MODEL,
+      speechVoice: TTS_VOICE,
       googleSearch: "Available for current-information questions"
     });
   });
@@ -377,17 +379,76 @@ Do not restrict answers only to school-related topics.
     }
   });
 
-  // GEMINI TEXT-TO-SPEECH
+  // CLEAN SPEECH TEXT
+
+  function prepareSpeechText(input) {
+    let text = String(input || "")
+      .split(/\n\s*Sources:\s*/i)[0]
+      .replace(/```[\s\S]*?```/g, "")
+      .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, "$1")
+      .replace(/https?:\/\/\S+/gi, "")
+      .replace(/\*\*/g, "")
+      .replace(/[*_`#]/g, "")
+      .replace(/^\s*[-•]\s+/gm, "")
+      .replace(/^\s*\d+[.)]\s+/gm, "")
+      .replace(/\n{2,}/g, ". ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    // Shorter TTS input can reduce synthesis time.
+    // Full written answers are not changed.
+    if (text.length > 1200) {
+      const shortened = text.slice(0, 1200);
+
+      const lastSentence = Math.max(
+        shortened.lastIndexOf("."),
+        shortened.lastIndexOf("?"),
+        shortened.lastIndexOf("!")
+      );
+
+      text = lastSentence > 400
+        ? shortened.slice(0, lastSentence + 1)
+        : shortened.slice(
+            0,
+            Math.max(1, shortened.lastIndexOf(" "))
+          ) + ".";
+    }
+
+    return text;
+  }
+
+  // EXTRACT AUDIO FROM GEMINI RESPONSE
+
+  function extractAudio(interaction) {
+    if (interaction.output_audio?.data) {
+      return interaction.output_audio.data;
+    }
+
+    const steps = interaction.steps || [];
+
+    for (const step of steps) {
+      if (step.type !== "model_output") continue;
+
+      for (const content of step.content || []) {
+        if (
+          content.type === "audio" &&
+          content.data
+        ) {
+          return content.data;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // FASTER GEMINI TEXT-TO-SPEECH
 
   app.post("/api/speech", async (req, res) => {
+    const startTime = Date.now();
+
     try {
-      const text = String(req.body.text || "")
-        .split(/\n\s*Sources:\s*/i)[0]
-        .replace(/```[\s\S]*?```/g, "")
-        .replace(/\*\*/g, "")
-        .replace(/[*_`#]/g, "")
-        .replace(/^\s*[-•]\s+/gm, "")
-        .trim();
+      const text = prepareSpeechText(req.body.text);
 
       if (!text) {
         return res.status(400).json({
@@ -395,13 +456,11 @@ Do not restrict answers only to school-related topics.
         });
       }
 
-      if (text.length > 6000) {
-        return res.status(400).json({
-          error: "Speech text is too long."
-        });
-      }
-
-      console.log("AURA GENERATING SPEECH...");
+      console.log(
+        "AURA SPEECH STARTED:",
+        text.length,
+        "characters"
+      );
 
       const interaction = await ai.interactions.create({
         model: TTS_MODEL,
@@ -413,7 +472,7 @@ Do not restrict answers only to school-related topics.
             text,
             annotations: [{
               type: "speech_metadata",
-              style: "Clear, friendly, natural conversational delivery with a confident Indian English or Hindi pronunciation."
+              style: "Clear, friendly, natural conversational delivery."
             }]
           }]
         }],
@@ -429,13 +488,22 @@ Do not restrict answers only to school-related topics.
         }
       });
 
-      const audioBase64 = interaction.output_audio?.data;
+      const audioBase64 = extractAudio(interaction);
 
       if (!audioBase64) {
-        throw new Error("Gemini did not return audio.");
+        console.error(
+          "TTS RESPONSE:",
+          JSON.stringify(interaction).slice(0, 2000)
+        );
+
+        throw new Error("Gemini returned no audio data.");
       }
 
-      console.log("AURA SPEECH GENERATED SUCCESSFULLY.");
+      console.log(
+        "AURA SPEECH COMPLETED IN",
+        ((Date.now() - startTime) / 1000).toFixed(2),
+        "SECONDS"
+      );
 
       return res.json({
         audioBase64,
@@ -655,6 +723,9 @@ Rules:
     console.log(
       "AURA Gemini server running on port " + PORT
     );
+    console.log("Chat model:", MODEL);
+    console.log("Speech model:", TTS_MODEL);
+    console.log("Speech voice:", TTS_VOICE);
   });
 }
 
