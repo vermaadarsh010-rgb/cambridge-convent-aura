@@ -110,11 +110,11 @@ for Cambridge Convent School.
     });
 
     // FRONTEND
-    app.get("*", (req, res) => {
-      res.sendFile(
-        path.join(frontendPath, "index.html")
-      );
-    });
+    app.get("/{*splat}", (req, res) => {
+  res.sendFile(
+    path.join(frontendPath, "index.html")
+  );
+});
 
     const PORT = process.env.PORT || 3001;
 
